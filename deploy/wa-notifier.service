@@ -1,0 +1,17 @@
+[Unit]
+Description=WhatsApp notifier (whatsapp-web.js) - localhost API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# CHANGE to the user that owns the project folder (e.g. ubuntu)
+User=YOUR_USER
+WorkingDirectory=/opt/wa-notifier
+ExecStart=/usr/bin/node /opt/wa-notifier/src/index.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target
