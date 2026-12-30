@@ -52,9 +52,10 @@ client.on("disconnected", (reason) => {
 });
 
 // Normalize a phone number (e.g. "08123456789" or "+62812...") to WhatsApp chat id
-function toChatId(target) {
+function toChatId(value) {
+  const target = String(value).trim();
   if (target.endsWith("@g.us") || target.endsWith("@c.us")) return target;
-  const digits = String(target).replace(/\D/g, "");
+  const digits = target.replace(/\D/g, "");
   if (!digits) throw new Error("invalid target");
   return digits.replace(/^0/, "62") + "@c.us";
 }
@@ -64,7 +65,17 @@ async function sendMessage(target, message) {
   if (!ready)
     throw new Error("WhatsApp client not ready (scan QR / check logs)");
   const chatId = toChatId(target);
-  const sent = await client.sendMessage(chatId, message);
+  // waitUntilMsgSent: answer only after WhatsApp has taken the message
+  const sent = await client.sendMessage(chatId, message, {
+    waitUntilMsgSent: true,
+  });
+  if (!sent) {
+    // whatsapp-web.js gives nothing back when the chat isn't found, but also when it
+    // can't look the message up after sending: the caller must not send it again
+    const err = new Error("WhatsApp did not confirm the message");
+    err.unconfirmed = true;
+    throw err;
+  }
   return { id: sent.id._serialized, to: chatId };
 }
 
@@ -115,7 +126,10 @@ app.post("/notify", requireKey, async (req, res) => {
   try {
     res.json({ ok: true, ...(await sendMessage(to, message)) });
   } catch (e) {
-    res.status(503).json({ error: e.message });
+    // unconfirmed: it may have been sent, so don't try again
+    res
+      .status(e.unconfirmed ? 502 : 503)
+      .json({ ok: false, error: e.message, unconfirmed: !!e.unconfirmed });
   }
 });
 
