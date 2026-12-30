@@ -4,7 +4,7 @@ const express = require("express");
 const qrcode = require("qrcode-terminal");
 const { Client, LocalAuth } = require("whatsapp-web.js");
 
-const PORT = Number(process.env.PORT || 3100);
+const PORT = Number(process.env.PORT || 3447);
 const HOST = process.env.HOST || "127.0.0.1"; // localhost only
 const API_KEY = process.env.API_KEY || "";
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");

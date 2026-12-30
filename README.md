@@ -82,14 +82,14 @@ Run only one of pm2 or systemd, not both, or two copies will try to use the same
 ## 4. Find your group IDs
 
 ```bash
-curl -s http://127.0.0.1:3100/groups -H "X-API-Key: YOUR_KEY"
+curl -s http://127.0.0.1:3447/groups -H "X-API-Key: YOUR_KEY"
 ```
 
 Copy the `id` values that end in `@g.us`.
 
 ## 5. API reference (for other apps)
 
-Base URL: `http://127.0.0.1:3100`
+Base URL: `http://127.0.0.1:3447`
 Every request (except `/health`) needs the header `X-API-Key: YOUR_KEY`.
 
 | Method | Path         | Purpose                                                |
@@ -111,7 +111,7 @@ Every request (except `/health`) needs the header `X-API-Key: YOUR_KEY`.
 **Send one notification**
 
 ```bash
-curl -X POST http://127.0.0.1:3100/notify \
+curl -X POST http://127.0.0.1:3447/notify \
   -H "Content-Type: application/json" -H "X-API-Key: YOUR_KEY" \
   -d '{"to":"08123456789","message":"Server backup finished"}'
 ```
@@ -119,7 +119,7 @@ curl -X POST http://127.0.0.1:3100/notify \
 **Send to me and my groups**
 
 ```bash
-curl -X POST http://127.0.0.1:3100/broadcast \
+curl -X POST http://127.0.0.1:3447/broadcast \
   -H "Content-Type: application/json" -H "X-API-Key: YOUR_KEY" \
   -d '{"targets":["08123456789","120363000000000000@g.us"],"message":"Deploy done"}'
 ```
@@ -127,7 +127,7 @@ curl -X POST http://127.0.0.1:3100/broadcast \
 **Webhook from another app (recommended)**
 
 ```bash
-curl -X POST http://127.0.0.1:3100/webhook \
+curl -X POST http://127.0.0.1:3447/webhook \
   -H "Content-Type: application/json" -H "X-API-Key: YOUR_KEY" \
   -d '{"to":["08123456789","120363000000000000@g.us"],"title":"Alert","source":"billing-app","message":"Invoice #123 is overdue"}'
 ```
@@ -138,7 +138,7 @@ curl -X POST http://127.0.0.1:3100/webhook \
 
 ```js
 async function notify(to, message, title, source) {
-  const res = await fetch("http://127.0.0.1:3100/webhook", {
+  const res = await fetch("http://127.0.0.1:3447/webhook", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -153,7 +153,7 @@ async function notify(to, message, title, source) {
 **PHP**
 
 ```php
-$ch = curl_init('http://127.0.0.1:3100/webhook');
+$ch = curl_init('http://127.0.0.1:3447/webhook');
 curl_setopt_array($ch, [
   CURLOPT_POST => true,
   CURLOPT_RETURNTRANSFER => true,
@@ -173,7 +173,7 @@ $response = curl_exec($ch);
 ```python
 import requests, os
 requests.post(
-    "http://127.0.0.1:3100/webhook",
+    "http://127.0.0.1:3447/webhook",
     headers={"X-API-Key": os.environ["WA_API_KEY"]},
     json={"to": ["08123456789"], "title": "Alert", "source": "py-job", "message": "Job finished"},
     timeout=30,
