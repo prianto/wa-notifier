@@ -2,13 +2,13 @@
 
 A small Node.js service (whatsapp-web.js) that sends WhatsApp notifications to you and your groups.
 It runs on the VPS and listens **only on localhost** (`127.0.0.1`), so no public IP or domain is needed.
-Other apps on the same server call it through HTTP.
+Other apps on the same server call it over HTTP.
 
-## 1. Install (on the VPS)
+> **Read section 7 first.** whatsapp-web.js is an unofficial library. Using it can violate WhatsApp's Terms of Service and may get your number banned.
+
+## 1. Install Google Chrome (Ubuntu 24.04)
 
 ```bash
-# Requires Node.js 18+ and Chromium (or the libs puppeteer needs)
-# Google Chrome from Google's apt repo (Ubuntu 24.04)
 sudo apt-get update
 sudo apt-get install -y wget gnupg ca-certificates
 wget -qO- https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor -o /usr/share/keyrings/google-chrome.gpg
@@ -16,70 +16,67 @@ echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] http://dl
 sudo apt-get update
 sudo apt-get install -y google-chrome-stable
 google-chrome-stable --version
+```
 
+## 2. Install the project
+
+```bash
 sudo mkdir -p /opt/wa-notifier && sudo chown $USER /opt/wa-notifier
 cp -r wa-notifier/* /opt/wa-notifier/
 cd /opt/wa-notifier
 npm install --omit=dev
 cp .env.example .env
-nano .env            # set API_KEY to a long random string
+nano .env
 ```
 
-The `.env` file sets `PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable`, so the service uses the Chrome installed above.
+In `.env`:
 
-## 2. First run: link WhatsApp
+- `API_KEY`: a long random string. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+- `PORT`: defaults to `3447` if not set. Use this port in every request below.
+- `HOST`: keep `127.0.0.1`.
+- `PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable`: uses the Chrome from step 1.
+
+## 3. Link WhatsApp (first run only)
 
 ```bash
+cd /opt/wa-notifier
 node src/index.js
 ```
 
-A QR code appears in the terminal. On your phone: **WhatsApp → Settings → Linked devices → Link a device** and scan it.
-When you see `WhatsApp client ready`, stop it with Ctrl+C, then start it with pm2 in step 3. The session is saved in `data/`, so you only scan once.
+A QR code appears in the terminal. On your phone: **WhatsApp → Settings → Linked devices → Link a device**, then scan it.
+Wait for `WhatsApp client ready`, then press Ctrl+C. The session is saved in `data/`, so you only scan once.
 
-## 3. Run it with pm2
-
-Install pm2 once on the VPS:
+## 4. Run with pm2
 
 ```bash
 sudo npm install -g pm2
-```
-
-Start the service from the project folder:
-
-```bash
 cd /opt/wa-notifier
 mkdir -p logs
 pm2 start ecosystem.config.cjs
 pm2 save
-pm2 startup        # run the command it prints, once, so pm2 starts on reboot
+pm2 startup        # run the command it prints, once
 ```
 
-Useful commands:
+Useful commands (use the pm2 id or name from `pm2 list`):
 
 ```bash
-pm2 status                 # is it running?
-pm2 logs wa-notifier       # live logs
+pm2 list
+pm2 logs wa-notifier --lines 100 --nostream
 pm2 restart wa-notifier    # after editing .env or code
 pm2 stop wa-notifier
 ```
 
-Note: `instances` stays at 1. WhatsApp keeps one linked session, so do not scale it out.
+Notes:
 
-### Alternative: systemd
+- Keep one instance only. WhatsApp keeps one linked session, and two copies will interfere with each other.
+- Run pm2 **or** the systemd unit in `deploy/`, not both.
+- Stop the pm2 process before running `node src/index.js` by hand. Otherwise two processes share the same session.
 
-If you prefer systemd, use `deploy/wa-notifier.service` instead:
+### Automatic recovery
 
-```bash
-sudo cp deploy/wa-notifier.service /etc/systemd/system/
-sudo nano /etc/systemd/system/wa-notifier.service   # set User=
-sudo systemctl daemon-reload
-sudo systemctl enable --now wa-notifier
-sudo journalctl -u wa-notifier -f
-```
+If Chrome loses the WhatsApp page (error `Attempted to use detached Frame`, `Target closed` or `Session closed`), the service exits so pm2 starts it again. You don't need to restart it or scan the QR code. If it happens often, check memory with `free -h` and add swap, or update the library (see Troubleshooting).
 
-Run only one of pm2 or systemd, not both, or two copies will try to use the same WhatsApp session.
-
-## 4. Find your group IDs
+## 5. Find your group IDs
 
 ```bash
 curl -s http://127.0.0.1:3447/groups -H "X-API-Key: YOUR_KEY"
@@ -87,28 +84,38 @@ curl -s http://127.0.0.1:3447/groups -H "X-API-Key: YOUR_KEY"
 
 Copy the `id` values that end in `@g.us`.
 
-## 5. API reference (for other apps)
+## 6. API reference (for other apps)
 
 Base URL: `http://127.0.0.1:3447`
-Every request (except `/health`) needs the header `X-API-Key: YOUR_KEY`.
+Every request except `/health` needs the header `X-API-Key: YOUR_KEY`.
 
-| Method | Path         | Purpose                                                |
-| ------ | ------------ | ------------------------------------------------------ |
-| GET    | `/health`    | Public check, no key needed. Returns `{ok, ready}`.    |
-| GET    | `/status`    | `{ready, qrPending}`                                   |
-| GET    | `/groups`    | List groups with their `id`                            |
-| POST   | `/notify`    | Send one message                                       |
-| POST   | `/broadcast` | Send the same message to many targets                  |
-| POST   | `/webhook`   | Event endpoint for other apps (title, source, targets) |
+| Method | Path         | Purpose                                                 |
+| ------ | ------------ | ------------------------------------------------------- |
+| GET    | `/health`    | No key needed. Returns `{ok, ready}`.                   |
+| GET    | `/status`    | Returns `{ready, qrPending}`.                           |
+| GET    | `/groups`    | Lists groups with their `id`.                           |
+| POST   | `/notify`    | Sends one message.                                      |
+| POST   | `/broadcast` | Sends the same message to many targets.                 |
+| POST   | `/webhook`   | Event endpoint for other apps (title, source, targets). |
 
 ### Target format
 
-- Personal number: `08123456789` or `+628123456789` (Indonesian `0` is converted to `62`)
-- Group: the full id, for example `120363000000000000@g.us`
+- Personal number: `08123456789` or `+628123456789`. A leading `0` is converted to `62`.
+- Group: the full id, for example `120363000000000000@g.us`.
+
+### Responses
+
+- `200`: sent. Each result has `ok`, `id` and `to`.
+- `400`: `to` and `message` are required (or `targets` for `/broadcast`).
+- `401`: missing or wrong `X-API-Key`.
+- `503`: not sent. The WhatsApp client isn't ready. Safe to retry later.
+- `502` with `"unconfirmed": true`: WhatsApp did not confirm the message. **It may have been delivered.** Do not retry automatically, or the recipient may get it twice.
+
+`/broadcast` and `/webhook` wait 1.5 seconds between targets. Each target has its own result, so one failure doesn't stop the rest.
 
 ### Examples
 
-**Send one notification**
+**Send one message**
 
 ```bash
 curl -X POST http://127.0.0.1:3447/notify \
@@ -116,7 +123,7 @@ curl -X POST http://127.0.0.1:3447/notify \
   -d '{"to":"08123456789","message":"Server backup finished"}'
 ```
 
-**Send to me and my groups**
+**Send to you and your groups**
 
 ```bash
 curl -X POST http://127.0.0.1:3447/broadcast \
@@ -132,7 +139,17 @@ curl -X POST http://127.0.0.1:3447/webhook \
   -d '{"to":["08123456789","120363000000000000@g.us"],"title":"Alert","source":"billing-app","message":"Invoice #123 is overdue"}'
 ```
 
-### Using it from code
+The webhook message is formatted as:
+
+```
+*Alert*
+_from: billing-app_
+Invoice #123 is overdue
+```
+
+### Calling it from code
+
+Set `WA_API_KEY` in the calling app's environment. The other app must run on the same VPS.
 
 **Node.js (fetch)**
 
@@ -172,19 +189,47 @@ $response = curl_exec($ch);
 
 ```python
 import requests, os
-requests.post(
+r = requests.post(
     "http://127.0.0.1:3447/webhook",
     headers={"X-API-Key": os.environ["WA_API_KEY"]},
     json={"to": ["08123456789"], "title": "Alert", "source": "py-job", "message": "Job finished"},
-    timeout=30,
+    timeout=60,
 )
+print(r.json())
 ```
 
-Note: the other apps must run on the same VPS (because the API listens on 127.0.0.1 only).
+## 7. Terms of Service and risk
 
-## Notes and limits
+**Read this before you use the service.**
 
-- This uses an unofficial WhatsApp library. Your number can be restricted if you send spam or
-  message people who have not contacted you. Keep volume low and only send to people who expect it.
-- Bots in groups: the linked account is your own account, so messages are sent as you.
-- Keep `API_KEY` secret. Anyone who has it can send messages from your WhatsApp.
+- whatsapp-web.js is an **unofficial** library. It automates WhatsApp Web, and WhatsApp's Terms of Service do not allow unofficial or automated clients. No setup can guarantee zero risk. Accounts get banned for this, and a ban can be permanent.
+- The rules below reduce the risk. They do not remove it.
+
+**Rules to keep the risk as low as possible:**
+
+1. Message only people who know you and expect your messages: yourself and groups you are already in and that agreed to receive these notifications.
+2. Do not send to strangers, do not add people to groups, and do not send unsolicited messages or marketing.
+3. Keep volume low. Send only real alerts, not logs or heartbeats. The `/broadcast` and `/webhook` endpoints already wait 1.5 seconds between messages. Do not lower that delay.
+4. Send the same text to many groups only when needed, and do not send identical messages in a loop.
+5. Do not use this for bulk messaging, scraping, or automated replies to other people.
+6. Use a number you can afford to lose. Do not use your main personal number if you can avoid it.
+7. Keep the session stable. Do not run several copies or log the account in from other clients on the same server.
+
+**Compliant alternative:** WhatsApp Business Platform (Cloud API) from Meta. It is the official route for automated notifications. It requires a Meta Business account and a verified business, and it uses pre-approved message templates. Messages to people who haven't messaged you in the last 24 hours must use a template. This service would then call Meta's API instead of WhatsApp Web.
+
+## 8. Troubleshooting
+
+| Symptom                                | Check                                                                                                                                                          |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WhatsApp client not ready` (503)      | `curl -s http://127.0.0.1:3447/status -H "X-API-Key: KEY"`. If `qrPending` is `true`, link the device again (section 3).                                       |
+| `Attempted to use detached Frame`      | Automatic restart should handle it. If it repeats, check `free -h` and run `npm update whatsapp-web.js` in `/opt/wa-notifier`, then `pm2 restart wa-notifier`. |
+| `Failed to launch the browser process` | Check the path with `google-chrome-stable --version` and the `PUPPETEER_EXECUTABLE_PATH` value in `.env`.                                                      |
+| `401 unauthorized`                     | The `X-API-Key` header must match `API_KEY` in `.env`. Restart after changing `.env`.                                                                          |
+| Service keeps restarting               | `pm2 logs wa-notifier --lines 100 --nostream`.                                                                                                                 |
+
+## Files
+
+- `src/index.js`: the service
+- `ecosystem.config.cjs`: pm2 config
+- `deploy/wa-notifier.service`: systemd alternative
+- `.env.example`: settings template
