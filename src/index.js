@@ -60,6 +60,14 @@ function toChatId(value) {
   return digits.replace(/^0/, "62") + "@c.us";
 }
 
+// Chrome lost the WhatsApp page: only a restart helps
+function restartIfBroken(e) {
+  if (!/detached frame|target closed|session closed/i.test(e.message)) return;
+  ready = false;
+  console.error("WhatsApp page lost, restarting:", e.message);
+  setTimeout(() => process.exit(1), 1000);
+}
+
 // ---------- Helper: send ----------
 async function sendMessage(target, message) {
   if (!ready)
@@ -113,6 +121,7 @@ app.get("/groups", requireKey, async (req, res) => {
   try {
     res.json({ groups: await listGroups() });
   } catch (e) {
+    restartIfBroken(e);
     res.status(503).json({ error: e.message });
   }
 });
@@ -126,6 +135,7 @@ app.post("/notify", requireKey, async (req, res) => {
   try {
     res.json({ ok: true, ...(await sendMessage(to, message)) });
   } catch (e) {
+    restartIfBroken(e);
     // unconfirmed: it may have been sent, so don't try again
     res
       .status(e.unconfirmed ? 502 : 503)
@@ -147,6 +157,7 @@ app.post("/broadcast", requireKey, async (req, res) => {
     try {
       results.push({ to: t, ok: true, ...(await sendMessage(t, message)) });
     } catch (e) {
+      restartIfBroken(e);
       results.push({ to: t, ok: false, error: e.message });
     }
     await new Promise((r) => setTimeout(r, 1500)); // gentle delay to avoid spam limits
@@ -173,6 +184,7 @@ app.post("/webhook", requireKey, async (req, res) => {
     try {
       results.push({ to: t, ok: true, ...(await sendMessage(t, text)) });
     } catch (e) {
+      restartIfBroken(e);
       results.push({ to: t, ok: false, error: e.message });
     }
     await new Promise((r) => setTimeout(r, 1500));
